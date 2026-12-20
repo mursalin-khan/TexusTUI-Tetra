@@ -81,5 +81,110 @@ def gravity_interval(level: int) -> float:
     lv = max(1, min(MAX_LEVEL, level))
     return (0.8 - ((lv - 1) * 0.007)) ** (lv - 1)
 
+class TetrisEngine:
+    def __init__(
+              self,
+              handling: HandlingConfig | None = None,
+              seed: int | None = None,
+    ) -> None:
+    
+        self.handling: HandlingConfig = handling if handling is not None else HandlingConfig()
+        self._base_seed = seed
+        self._rng = random.Random(seed)
 
+        self.mode: GameMode = GameMode.MARATHON       
+        self.phase: GamePhase = GamePhase.TITLE 
+        self.board: list[list[PieceKind | None]] = self._empty_board()
+        self.active: ActivePiece | None = None
+        self.hold_kind: PieceKind | None = None
+        self.can_hold: bool = True       
+        self.bag: list[PieceKind] = []
+        self.queue: list[PieceKind] = []
+
+        self.score: int = 0
+        self.lines: int = 0
+        self.level: int = 1
+        self.combo: int = -1
+        self.b2b_count: int = 0
+        self.max_combo: int = 0
+        self.max_b2b: int = 0
+        self.pieces_locked: int = 0
+        self.tetrises: int = 0
+        self.tspins: int = 0
+        self.tspin_minis: int = 0
+        self.perfect_clears: int = 0
+        self.elapsed_s: float = 0.0
+
+        self.gravity_accum: float = 0.0
+        self.clearing_rows: list[int] = []
+        self.clear_flash_timer: float = 0.0
+        self.dcd_timer: float = 0.0
+
+        self.callout_text: str = ""
+        self.callout_sub: str = ""
+        self.callout_timer: float = 0.0
+        self.callout_accent: str = "#ffd166"
+
+        self.lock_flash_cells: list[tuple[int, int]] = []
+        self.lock_flash_timer: float = 0.0
+
+        self.last_kick_badge: str = ""
+        self.last_kick_timer: float = 0.0
+
+        self.end_reason: str = ""    
+        self.snapshot: RunSnapshot | None = None 
+        self._undo_stack: list[_UndoEntry] = []
+        self._fill_queue()
+
+    @staticmethod    
+    def _empty_board() -> list[list[PieceKind | None]]:
+        return [[None for _ in range(BOARD_WIDTH)] for _ in range(TOTAL_HEIGHT)]
+    
+    
+    def start_game(self, mode: GameMode = None, seed: int | None = None) -> None:
+
+              
+        if mode is not None:
+            self.mode = mode
+        if seed is not None:
+            self._base_seed = seed
+        self._rng = random.Random(self._base_seed)
+
+        self.board = self._empty_board()
+        self.active = None
+        self.hold_kind = None
+        self.can_hold = True
+        self.bag = []
+        self._fill_queue()
+
+        self.score = 0
+        self.lines = 0
+        self.level = 1
+        self.combo = -1
+        self.b2b_count = 0
+        self.max_comb      
+        self.pieces_locked = 0
+        self.tetrises = 0
+        self.tspins = 0
+        self.tspin_minis = 0
+        self.perfect_clears = 0
+        self.elapsed_s = 0.0
+
+        self.gravity_accum = 0.0
+        self.clearing_rows = []
+        self.clear_flash_timer = 0.0
+        self.dcd_timer = 0.0
+        self.callout_text = ""
+        self.callout_sub = ""
+        self.callout_timer = 0.0
+        self.lock_flash_cells = []
+        self.lock_flash_timer = 0.0
+        self.last_kick_badge = ""
+        self.last_kick_timer = 0.0
+        self.end_reason = ""
+        self.snapshot = None
+        self._undo_stack = []
+
+        self.phase = GamePhase.PLAYING
+        self._spawn_next()
 
