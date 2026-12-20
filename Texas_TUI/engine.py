@@ -188,3 +188,99 @@ class TetrisEngine:
         self.phase = GamePhase.PLAYING
         self._spawn_next()
 
+      
+    def is_cell_blocked(self, x: int, y: int) -> bool:
+        if x < 0 or x >= BOARD_WIDTH or y >= TOTAL_HEIGHT:
+            return True
+        if y < 0:
+            return False
+        return self.board[y][x] is not None
+
+    def collides(self, kind: PieceKind, rotation: int, x: int, y: int) -> bool:
+        for cx, cy in piece_cells(kind, rotation, x, y):          
+            if self.is_cell_blocked(cx, cy):     
+                return True        
+        return False
+
+
+    def is_grounded(self, piece: ActivePiece | None = None) -> bool:         
+        p = piece if piece is not None else self.active
+        if p is None:
+            return False
+        return self.collides(p.kind, p.rotation, p.x, p.y + 1)
+
+    def ghost_y(self, piece: ActivePiece | None = None) -> int:
+        p = piece if piece is not None else self.active
+        if p is None:
+            return 0
+        gy = p.y
+        while not self.collides(p.kind, p.rotation, p.x, gy + 1):
+            gy += 1
+        return gy
+    
+    def _spawn_next(
+        self,
+        irs_delta: int = 0,
+        ihs_requested: bool = False,
+        forced_kind: PieceKind | None = None,
+
+    ) -> bool:
+        if forced_kind is None:           
+            self._fill_queue()
+            kind = self.queue.pop(0)
+            self._fill_queue()
+        else:
+            kind = forced_kind
+
+        if ihs_requested and self.handling.irs_ihs and self.can_hold and forced_kind is None:
+            prev_hold = self.hold_kind
+            self.hold_kind = kind
+            self.can_hold = False
+            self._set_callout("IHS HOLD", f"Stashed {kind}", "#a0e8ff", 0.7)
+            if prev_hold is None:
+                self._fill_queue()
+                kind = self.queue.pop(0)
+                self._fill_queue()
+            else:
+                kind = prev_hold    
+                
+        sx, sy = SPAWN_OFFSET[kind]
+        rotation = 0
+
+        if self.collides(kind, rotation, sx, sy):
+            if self.mode == GameMode.ZEN:
+                self.board = self._empty_board()
+                self._set_callout("BOARD RESET", "Zen overflow cleared", "#94ff9d", 1.2)
+            else:
+                self.active = ActivePiece(kind, rotation, sx, sy, sy)
+                self._finish_game(won=False, reason="Block OuT")   
+                
+            return False
+            
+
+        piece = ActivePiece(kind=kind, rotation=rotation, x=sx, y=sy, lowest_y=sy)
+        self.active = piece
+        self.gravity_accum = 0.0
+
+        if irs_delta != 0 and self.handling.irs_ihs:
+            if irs_delta!= 2 or self.handling.allow_180:
+                res = self.rotate(irs_delta)
+                if res.success:
+                    self._set_callout("IRS", f"Pre-rotated {kind}", "#dc9eff", 0.6)
+
+        if not self.collides(piece.kind, piece.rotation, piece.x, piece.y + 1):
+            piece.y += 1
+            piece.lowest_y = piece.y
+
+        piece.grounded = self.is_grounded(piece)
+        if forced_kind is None:
+            self.can_hold = True
+        return True
+
+def _on_successful_manipulation(self, piece: ActivePiece) -> None:
+     
+    was_grounded = piece.grounded
+    now_grounded = self.is_grounded(piece)
+
+
+
