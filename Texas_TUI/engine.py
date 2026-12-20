@@ -162,7 +162,7 @@ class TetrisEngine:
         self.level = 1
         self.combo = -1
         self.b2b_count = 0
-        self.max_comb      
+        self.max_combo = 0      
         self.pieces_locked = 0
         self.tetrises = 0
         self.tspins = 0
@@ -277,10 +277,76 @@ class TetrisEngine:
             self.can_hold = True
         return True
 
-def _on_successful_manipulation(self, piece: ActivePiece) -> None:
-     
-    was_grounded = piece.grounded
-    now_grounded = self.is_grounded(piece)
+    def _on_successful_manipulation(self, piece: ActivePiece) -> None:    
+        was_grounded = piece.grounded
+        now_grounded = self.is_grounded(piece)
+        piece.grounded = now_grounded
+        if was_grounded or now_grounded:
+            if piece.lock_resets < self.handling.max_lock_resets:
+                piece.lock_timer = 0.0
+                piece.lock_resets += 1
+
+    def move_horizontal(self, dx: int) -> bool:
+        if self.phase != GamePhase.PLAYING or self.active is None or self.clearing_rows:
+            return False
+        if dx == 0:
+            return False
+        step = 1 if dx > 0 else -1
+        p = self.active
+        if self.collides(p.kind, p.rotation, p.x + step, p.y):
+            return False
+        p.x += step
+        p.last_action_rotate = False
+        self._on_successful_manipulation(p)
+        return True
+
+    def snap_horizontal(self, dx: int) -> int:
+        moved = 0
+        while self.move_horizontal(dx):
+            moved += 1
+        return moved
+
+    def soft_drop_step(self, award_point: bool = True) -> bool:
+        if self.phase != GamePhase.PLAYING or self.active is None or self.clearing_rows:
+            return False
+        p = self.active
+        if self.collides(p.kind, p.rotation, p.x, p.y + 1):
+            p.grounded = True
+            return False
+        p.y += 1
+        p.last_action_rotate = False
+        if p.y > p.lowest_y:
+            p.lowest_y = p.y
+            p.lock_resets = 0
+            p.lock_timer = 0.0
+        p.grounded = self.is_grounded(p)
+        if award_point:
+            self.score += 1
+        return True
+
+    def hard_drop(self) -> int:
+        if self.phase !=GamePhase.PLAYING or self.active is None or self.clearing_rows:
+            return 0
+        p = self.active
+        dist = 0
+        while not self.collides(p.kind, p.rotation, p.x, p.y + 1):
+            p.y += 1
+            dist += 1
+        if dist > 0:
+            p.last_action_rotate = False
+            self.score += dist * 2
+        self._lock_active()
+        return dist
+
+
+    def tick(
+        self,
+        dt: float,
+        soft_drop_held: bool = False,
+        irs_delta: int = 0,
+        ihs_requested: bool = False,
+    ) -> None:
+        #gotta sleep brain fog killing rn slow af
 
 
 
