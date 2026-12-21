@@ -155,6 +155,7 @@ class TetrisEngine:
         self.hold_kind = None
         self.can_hold = True
         self.bag = []
+        self.queue = []
         self._fill_queue()
 
         self.score = 0
@@ -162,7 +163,8 @@ class TetrisEngine:
         self.level = 1
         self.combo = -1
         self.b2b_count = 0
-        self.max_combo = 0      
+        self.max_combo = 0  
+        self.max_b2b = 0    
         self.pieces_locked = 0
         self.tetrises = 0
         self.tspins = 0
@@ -375,11 +377,12 @@ class TetrisEngine:
             if self.clear_flash_timer <= 0.0:
                 self._collapse_cleared_rows()
                 if self.phase == GamePhase.PLAYING:
-                    self._pawn_next(irs_delta=irs_delta, ihs_requested=ihs_requested)
+                    self._spawn_next(irs_delta=irs_delta, ihs_requested=ihs_requested)
             return
         p  = self.active
         if p is None:
             self._spawn_next(irs_delta=irs_delta, ihs_requested=ihs_requested)
+            return
         base_interval = gravity_interval(self.level)
         if self.mode == GameMode.ZEN:
             base_interval = max(0.85, base_interval)
@@ -512,3 +515,193 @@ class TetrisEngine:
 
     def _push_undo(self) -> None: 
         pass
+
+    def _refill_bag(self) -> None:
+        fresh = list(PIECE_KINDS)
+        self._rng.shuffle(fresh)
+        self.bag.extend(fresh)
+
+    def _pop_next_kind(self) -> PieceKind:
+        if not self.bag:
+            self._refill_bag()
+        return self.bag.pop(0)
+
+    def _fill_queue(self, count: int = 5) -> None:
+        while len(self.queue) < count:
+            self.queue.append(self._pop_next_kind())
+
+    def rotate(self, delta: int) -> RotationResult:
+        if self.phase != GamePhase.PLAYING or self.active is None or self.clearing_rows:
+            return RotationResult(False)
+        if delta == 2 and not self.handling.allow_180:
+            return RotationResult(False)
+
+        p = self.active
+        from_rot = p.rotation
+        to_rot = (from_rot + delta) % 4
+        kicks = get_kicks(p.kind, from_rot, to_rot)
+
+        for kick_idx, (kx, ky) in enumerate(kicks):
+            nx = p.x + kx
+            ny = p.y + ky
+            if not self.collides(p.kind, to_rot, nx, ny):
+                p.rotation = to_rot
+                p.x = nx
+                p.y = ny
+                p.last_action_rotate = True
+                p.last_kick_index = kick_idx
+                p.last_rotate_delta = delta
+                if p.y > p.lowest_y:
+                    p.lowest_y = p.y
+                    p.lock_resets = 0
+                self._on_successful_manipulation(p)
+
+                tspin_kind = self._classify_tspin(p)
+                if kick_idx > 0:
+                    label = "180° KICK" if abs(delta) == 2 else f"KICK #{kick_idx + 1}"
+                    self.last_kick_badge = f"{label} ({kx:+d},{-ky:+d})"
+                    self.last_kick_timer = 1.0
+                return RotationResult(True, kick_idx, kx, ky, tspin_kind)
+
+        return RotationResult(False)
+
+    def _classify_tspin(self, piece: ActivePiece) -> str:
+        """Evaluate Guideline T-Spin / T-Spin Mini status for the active T piece."""
+        if piece.kind != "T" or not piece.last_action_rotate:
+            return ""
+        corners_filled = [
+            self.is_cell_blocked(piece.x + cx, piece.y + cy)
+            for cx, cy in T_CORNERS
+        ]
+        if sum(corners_filled) < 3:
+            return ""
+
+        f1, f2 = T_FRONT_CORNERS[piece.rotation % 4]
+        both_front = corners_filled[f1] and corners_filled[f2]
+        if both_front or (piece.last_kick_index >= 4 and abs(piece.last_rotate_delta) == 1):
+            return "full"
+        return "mini"
+
+    def hold(self) -> bool:
+        if self.phase != GamePhase.PLAYING or self.active is None or self.clearing_rows:
+            return False
+        if not self.can_hold:
+            return False
+        current_kind = self.active.kind
+        prev_hold = self.hold_kind
+        self.hold_kind = current_kind
+        self.can_hold = False
+        self.gravity_accum = 0.0
+        if prev_hold is None:
+            self._spawn_next(forced_kind=None)
+        else:
+            self._spawn_next(forced_kind=prev_hold)
+        self.can_hold = False
+        return True
+
+    def _collapse_cleared_rows(self) -> None:
+        rows_set = set(self.clearing_rows)
+        cleared_count = len(rows_set)
+        remaining = [row for idx, row in enumerate(self.board) if idx not in rows_set]
+        empty_top = [[None for _ in range(BOARD_WIDTH)] for _ in range(cleared_count)]
+        self.board = empty_top + remaining
+        self.clearing_rows = []
+        self.clear_flash_timer = 0.0
+
+        if all(cell is None for row in self.board for cell in row):
+            self.perfect_clears += 1
+            pc_base = {1: 800, 2: 1200, 3: 1800, 4: 2000}.get(cleared_count, 2000)
+            if cleared_count == 4 and self.b2b_count > 1:
+                pc_base = 3200
+            self.score += pc_base * self.level
+            self._set_callout("PERFECT CLEAR!", f"+{pc_base * self.level:,}", "#7ef9ff", 2.0)
+
+        if self.mode == GameMode.SPRINT and self.lines >= SPRINT_GOAL_LINES:
+            self._finish_game(won=True, reason="40 LINES CLEARED")
+
+    def _apply_scoring(self, n_clear: int, tspin_kind: str) -> None:
+        lv = self.level
+        label = ""
+        accent = "#ffd166"
+        base_points = 0
+        is_difficult = False
+
+        if tspin_kind == "full":
+            self.tspins += 1
+            names = {0: "T-SPIN", 1: "T-SPIN SINGLE", 2: "T-SPIN DOUBLE", 3: "T-SPIN TRIPLE"}
+            pts = {0: 400, 1: 800, 2: 1200, 3: 1600}
+            label = names.get(n_clear, "T-SPIN")
+            base_points = pts.get(n_clear, 400)
+            accent = "#dc9eff"
+            is_difficult = n_clear > 0
+        elif tspin_kind == "mini":
+            self.tspin_minis += 1
+            names = {0: "T-SPIN MINI", 1: "MINI SINGLE", 2: "MINI DOUBLE"}
+            pts = {0: 100, 1: 200, 2: 400}
+            label = names.get(n_clear, "T-SPIN MINI")
+            base_points = pts.get(n_clear, 100)
+            accent = "#c495f2"
+            is_difficult = n_clear > 0
+        elif n_clear > 0:
+            names = {1: "SINGLE", 2: "DOUBLE", 3: "TRIPLE", 4: "TETRIS!"}
+            pts = {1: 100, 2: 300, 3: 500, 4: 800}
+            label = names[n_clear]
+            base_points = pts[n_clear]
+            if n_clear == 4:
+                self.tetrises += 1
+                is_difficult = True
+                accent = "#7ef9ff"
+            else:
+                accent = "#94ff9d" if n_clear == 3 else "#e6edf3"
+
+        b2b_applied = False
+        if n_clear > 0:
+            self.combo += 1
+            self.max_combo = max(self.max_combo, self.combo)
+            if is_difficult:
+                if self.b2b_count > 0:
+                    b2b_applied = True
+                self.b2b_count += 1
+                self.max_b2b = max(self.max_b2b, self.b2b_count)
+            else:
+                self.b2b_count = 0
+        else:
+            self.combo = -1
+
+        earned = base_points * lv
+        if b2b_applied:
+            earned = int(earned * 1.5)
+        if n_clear > 0 and self.combo > 0:
+            earned += 50 * self.combo * lv
+
+        self.score += earned
+        self.lines += n_clear
+
+        if self.mode in (GameMode.MARATHON, GameMode.ULTRA):
+            new_level = min(MAX_LEVEL, 1 + (self.lines // LINES_PER_LEVEL))
+            if new_level > self.level:
+                self.level = new_level
+
+        if label:
+            sub_parts: list[str] = []
+            if b2b_applied:
+                sub_parts.append(f"B2B x{self.b2b_count}")
+            if self.combo > 0:
+                sub_parts.append(f"{self.combo} COMBO")
+            if earned > 0:
+                sub_parts.append(f"+{earned:,}")
+            self._set_callout(label, " · ".join(sub_parts), accent, CALLOUT_DURATION_S)
+
+    def _set_callout(self, text: str, sub:str, accent: str, duration: float) -> None:
+        self.callout_text = text
+        self.callout_sub = sub
+        self.callout_accent = accent
+        self.callout_timer = duration
+
+@dataclass (frozen = True)
+class RotationResult:
+    success: bool
+    kick_index: int = -1
+    dx: int = 0
+    dy: int = 0
+    tspin_kind: str = "" # "", "mini", "full"
