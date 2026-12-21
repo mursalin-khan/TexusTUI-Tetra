@@ -346,7 +346,169 @@ class TetrisEngine:
         irs_delta: int = 0,
         ihs_requested: bool = False,
     ) -> None:
-        #gotta sleep brain fog killing rn slow af
+        dt = max(0.0, min(0.05, dt))
+
+        if self.callout_timer > 0.0:
+            self.callout_timer = max(0.0, self.callout_timer - dt)
+        if self.lock_flash_timer > 0.0:
+            self.lock_flash_timer = max(0.0, self.lock_flash_timer - dt)
+        if self.last_kick_timer > 0.0:
+            self.last_kick_timer = max(0.0, self.last_kick_timer - dt)
+        if self.dcd_timer > 0.0:
+            self.dcd_timer = max(0.0, self.dcd_timer - dt)
+        if self.phase != GamePhase.PLAYING:
+            return
 
 
+        self.elapsed_s += dt
 
+        # 2.00
+
+        if self.mode == GameMode.ULTRA and self.elapsed_s >= ULTRA_DURATION_S:
+            self.elapsed_s = ULTRA_DURATION_S
+            self._finish_game(won = True, reason="TIMES UP")
+            return
+
+        
+        if self.clearing_rows:
+            self.clear_flash_timer -= dt
+            if self.clear_flash_timer <= 0.0:
+                self._collapse_cleared_rows()
+                if self.phase == GamePhase.PLAYING:
+                    self._pawn_next(irs_delta=irs_delta, ihs_requested=ihs_requested)
+            return
+        p  = self.active
+        if p is None:
+            self._spawn_next(irs_delta=irs_delta, ihs_requested=ihs_requested)
+        base_interval = gravity_interval(self.level)
+        if self.mode == GameMode.ZEN:
+            base_interval = max(0.85, base_interval)
+
+        if soft_drop_held:
+            if self.handling.sdf == 0:
+                while self.soft_drop_step(award_point=True):
+                    pass
+                interval = base_interval
+            else:
+                interval = base_interval / max(1, self.handling.sdf)
+        else:
+            interval = base_interval
+
+               
+        if not self.is_grounded(p):
+            p.grounded = False
+            self.gravity_accum += dt
+            steps = 0
+            while self.gravity_accum >= interval and steps < 20:
+                self.gravity_accum -= interval
+                if not self.soft_drop_step(award_point=soft_drop_held):
+                    self.gravity_accum = 0.0
+                    break
+                steps += 1
+        else:
+            p.grounded = True
+            self.gravity_accum = 0.0
+            lock_s = self.handling.lock_delay_ms / 1000.0
+            p.lock_timer += dt
+            if p.lock_timer >= lock_s:
+                self._lock_active()
+
+
+    def _lock_active(self) -> None:
+        p = self.active
+        if p is None:
+            return
+
+        self._push_undo()
+
+        tspin_kind = self._classify_tspin(p)
+        locked_cells = p.cells()
+        all_above_visible = True
+        for cx, cy in locked_cells:
+            if 0 <= cy < TOTAL_HEIGHT and 0 <= cx < BOARD_WIDTH:
+                self.board[cy][cx] = p.kind
+            if cy >= BUFFER_HEIGHT:
+                all_above_visible = False
+
+        self.lock_flash_cells = [(cx, cy) for cx, cy in locked_cells if cy >= BUFFER_HEIGHT]
+        self.lock_flash_timer = 0.10
+        self.pieces_locked += 1
+        self.active = None
+        self.dcd_timer = self.handling.dcd_ms / 1000.0
+
+        
+        full_rows = [
+            r for r in range(TOTAL_HEIGHT) if all(cell is not None for cell in self.board[r])
+        ]
+        n_clear = len(full_rows)
+
+        if all_above_visible and n_clear == 0:
+            if self.mode == GameMode.ZEN:
+                self.board = self._empty_board()
+                self._set_callout("BOARD RESET", "Zen overflow cleared", "#94ff9d", 1.2)
+            else:
+                self._finish_game(won=False, reason="LOCK OUT")
+                return
+
+
+        self._apply_scoring(n_clear, tspin_kind)
+
+        if n_clear > 0:
+            self.clearing_rows = full_rows
+            self.clear_flash_timer = LINE_CLEAR_FLASH_S
+        else:      
+            if self.phase == GamePhase.PLAYING:
+                self._spawn_next()
+
+    def _finish_game(self, won: bool, reason: str) -> None:
+        self.phase = GamePhase.VICTORY if won else GamePhase.GAME_OVER
+        self.end_reason = reason
+        pps = self.pieces_locked / self.elapsed_s if self.elapsed_s > 0.01 else 0.0
+        self.snapshot = RunSnapshot(
+            mode=self.mode,
+            won=won,
+            score=self.score,
+            lines=self.lines,
+            level=self.level,
+            elapsed_s=self.elapsed_s,
+            pieces_locked=self.pieces_locked,
+            pps=pps,
+            tetrises=self.tetrises,
+            tspins=self.tspins,
+            tspin_minis=self.tspin_minis,
+            perfect_clears=self.perfect_clears,
+            max_combo=self.max_combo,
+            max_b2b=self.max_b2b,
+            reason=reason,
+        )
+
+    @property
+    def pps(self) -> float:
+        return self.pieces_locked / self.elapsed_s if self.elapsed_s > 0.1 else 0.0
+
+    @property
+    def lock_progress(self) -> float:
+        if self.active is None or not self.active.grounded:
+            return 0.0
+        lock_s = max(0.05, self.handling.lock_delay_ms / 1000.0)
+        return max(0.0, min(1.0, self.active.lock_timer / lock_s))
+
+    @property
+    def visible_board(self) -> list[list[PieceKind | None]]:
+        return self.board[BUFFER_HEIGHT:TOTAL_HEIGHT]
+
+    def _fill_queue(self, count: int = 5) -> None:
+        while len(self.queue) < count:
+            self.queue.append(self._rng.choice(PIECE_KINDS))
+
+    def rotate(self, delta: int):
+        return type("R", (), {"success": False})()
+
+    def _classify_tspin(self, piece) -> str:  
+        return ""
+
+    def _apply_scoring(self, n_clear: int, tspin_kind: str) -> None:  
+        pass
+
+    def _push_undo(self) -> None: 
+        pass
