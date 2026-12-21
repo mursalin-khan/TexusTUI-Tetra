@@ -8,7 +8,27 @@ Some Files are in Future development so can Be empty.
 
 YOU CAN PLAY THIS DIRECTLY:
 
-LINK:
+LINK: 
+
+   IMPORTANT: THERE CANT BE A LIKE STATIC WEBSITE FOR PYTHON TEXTUAL I TRIED,,
+   RATHER THE EVENT TTS SAYS PyPI to Come IN CLUTCH
+
+   from TERMINAL/POWERSHELL from your computer write
+
+       pip install texastui-tetra
+then
+
+        python -m Texas_TUI
+
+
+
+For Your INFO
+
+    https://pypi.org/project/texastui-tetra/0.1.0/
+
+
+   
+Actual Live website But NOT STATIC:
 
     https://texustui-tetra-live.onrender.com/
     
