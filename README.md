@@ -10,26 +10,32 @@ YOU CAN PLAY THIS DIRECTLY:
 
 LINK:
 
+    https://texustui-tetra-live.onrender.com/
+    
+ PLEASE WAIT UPTO 50 SECONDS TO GET THE WEBSITE RUNNING ALSO CLICK ON THE GAME SO THE CONTROLS WORK
+ AS THIS IS THE WEBSITE THE CONTROLS WILL FEEL SLOW. RUNNING LOCALLY IS RECOMMENDED (DOWNLOADING)
+
+
+ 
 OR, Download this Zip..
 
 Open Terminal in The extracted folder Or Open In VS CODE
 
 RUN :
 
-pip install -r requirements.txt
+    pip install -r requirements.txt
 
 This Installs Textual and Pytest
 
 Then Simply Run The game
 
-python3 -m Texas_TUI 
+    python3 -m Texas_TUI 
 
 
 
 
+<img width="796" height="557" alt="Screenshot 2026-12-22 024920" src="https://github.com/user-attachments/assets/c5f85de6-0477-467f-a0e4-22d4b2b1073e" />
 
-
-{game screenshot}
 
 
 
