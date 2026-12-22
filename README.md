@@ -6,6 +6,21 @@ I have worked on Terminal Tetris Along Time ago for my friend's Code Project. Th
 
 Some Files are in Future development so can Be empty.
 
+Controls:
+
+| Key | Action |
+| --- | --- |
+| `←` / `→` or `A` / `D` | Move (DAS / ARR) |
+| `↓` or `S` | Soft Drop (SDF / Sonic) |
+| `Space` | Hard Drop |
+| `↑` / `X` / `W` | Rotate Clockwise |
+| `Z` | Rotate Counter-Clockwise |
+| `F` / `E` | Rotate 180° (SRS+ kicks) |
+| `C` | Hold Piece |
+| `G` | Toggle Ghost Piece |
+| `R` | Restart Run |
+| `Q` | Quit |
+
 YOU CAN PLAY THIS DIRECTLY:
 
 LINK: 
